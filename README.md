@@ -12,7 +12,7 @@ Please be advised that I am just packaging these existing patches. It's unlikely
 
 ## Requirements
 
-- **Ubuntu** 24.04, 25.10, 26.04, 26.10 (`.deb` with DKMS)
+- **Ubuntu** 24.04, 26.04, 26.10 (`.deb` with DKMS)
 - **Fedora** 43, 44, 45, rawhide (`.rpm` with akmod)
 
 The patches were mostly tested on the RK3588 platform (like the Orange Pi 5 Plus), using a kernel with a 4k page size. The default devicetree memory maps on these platforms are not compatible out of the box with these drivers. It is recommended you boot with a [UEFI EDK2 firmware](https://github.com/edk2-porting/edk2-rk3588) that was ported to these platforms, which has been configured with an updated device tree, and is capable of booting mainline ARM linux distributions.
