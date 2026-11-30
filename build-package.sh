@@ -199,21 +199,19 @@ query_fedora_version() {
 
     dnf makecache -q 2>/dev/null || true
 
-    # Try to find akmod-nvidia (open or proprietary)
-    local version=""
-    for pkg in akmod-nvidia-open akmod-nvidia; do
-        version=$(dnf info "$pkg" 2>/dev/null | \
-                  grep "^Version" | awk '{print $3}' | head -1 || true)
-        if [ -n "$version" ]; then
-            NVIDIA_VERSION="$version"
-            log "Found NVIDIA version: $NVIDIA_VERSION (from $pkg)"
-            return
-        fi
-    done
+    # Use the newest driver RPM Fusion ships. akmod-nvidia-open is not built for
+    # every release, and a stale copy can linger in the base repo long after
+    # akmod-nvidia has moved on in updates, so consider both and take the max.
+    local version
+    version=$(dnf -q repoquery --qf '%{version}\n' akmod-nvidia akmod-nvidia-open 2>/dev/null | \
+              grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -1 || true)
 
-    if [ -z "$NVIDIA_VERSION" ]; then
+    if [ -z "$version" ]; then
         error "Could not find NVIDIA driver in Fedora/RPM Fusion repos. Please specify --nvidia-version"
     fi
+
+    NVIDIA_VERSION="$version"
+    log "Found NVIDIA version: $NVIDIA_VERSION"
 }
 
 # ============================================================================
@@ -379,6 +377,9 @@ BUILT_MODULE_LOCATION[4]="kernel-open"
 DEST_MODULE_LOCATION[4]="/updates/dkms"
 EOF
 
+    # Reuse Ubuntu's kernel build fixes for this driver version
+    add_ubuntu_dkms_patches "$dkms_src"
+
     # Create modprobe blacklist
     cat > "$pkg_dir/etc/modprobe.d/nvidia-${PACKAGE_SUFFIX}-blacklist.conf" << 'EOF'
 blacklist nouveau
@@ -400,6 +401,63 @@ EOF
         "$OUTPUT_DIR/${package_name}_${NVIDIA_VERSION}-${PACKAGE_RELEASE}_arm64.deb"
 
     log "Built: ${package_name}_${NVIDIA_VERSION}-${PACKAGE_RELEASE}_arm64.deb"
+}
+
+# Ubuntu ships build fixes for its own kernels as DKMS patches inside its
+# nvidia-dkms package (applied per kernel through PATCH/PATCH_MATCH). The
+# upstream release we build from does not have them, so without these the
+# module fails to compile on newer Ubuntu kernels. Carry them over into our
+# DKMS package, with the same per-kernel conditions.
+add_ubuntu_dkms_patches() {
+    local dkms_src="$1"
+    local nvidia_major="${NVIDIA_VERSION%%.*}"
+    local distro_pkg="nvidia-dkms-${nvidia_major}-open"
+    local work="$BUILD_DIR/ubuntu-dkms"
+
+    rm -rf "$work"
+    mkdir -p "$work"
+
+    if ! (cd "$work" && apt-get download "$distro_pkg" >/dev/null 2>&1); then
+        log "WARNING: could not download $distro_pkg, not adding Ubuntu kernel build fixes"
+        return
+    fi
+    dpkg-deb -x "$work"/*.deb "$work/root"
+
+    local distro_src="$work/root/usr/src/nvidia-${NVIDIA_VERSION}"
+    if [ ! -f "$distro_src/dkms.conf" ]; then
+        log "WARNING: $distro_pkg is not version $NVIDIA_VERSION, not adding Ubuntu kernel build fixes"
+        return
+    fi
+
+    local names=()
+    mapfile -t names < <(sed -n 's/^PATCH\[[0-9]*\]="\(.*\)"$/\1/p' "$distro_src/dkms.conf")
+    if [ ${#names[@]} -eq 0 ]; then
+        log "No Ubuntu kernel build fixes for $NVIDIA_VERSION"
+        return
+    fi
+
+    # Ubuntu's source tree is the contents of kernel-open/, ours is the whole
+    # repository, so the patches need their paths adjusted. Check that they
+    # still apply, in order, on top of the armsbc patches.
+    local check="$work/check"
+    mkdir -p "$check" "$dkms_src/patches"
+    cp -a "$dkms_src/kernel-open" "$check/"
+
+    local name
+    for name in "${names[@]}"; do
+        sed -E \
+            -e 's#^(---|\+\+\+) ([ab])/#\1 \2/kernel-open/#' \
+            -e 's#^diff --git a/([^ ]+) b/([^ ]+)#diff --git a/kernel-open/\1 b/kernel-open/\2#' \
+            "$distro_src/patches/$name" > "$dkms_src/patches/$name"
+
+        echo "Adding Ubuntu DKMS patch $name..."
+        if ! patch -p1 -s -d "$check" < "$dkms_src/patches/$name"; then
+            error "Ubuntu DKMS patch does not apply on top of the armsbc patches: $name"
+        fi
+    done
+
+    grep -E '^PATCH(_MATCH)?\[[0-9]+\]=' "$distro_src/dkms.conf" >> "$dkms_src/dkms.conf"
+    log "Added ${#names[@]} Ubuntu kernel build fixes"
 }
 
 generate_deb_control() {

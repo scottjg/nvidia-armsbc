@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     strategy:
       matrix:
-        ubuntu: ["24.04", "25.10", "26.04"]
+        ubuntu: ["24.04", "25.10", "26.04", "26.10"]
     container:
       image: ubuntu:${{ matrix.ubuntu }}
     steps:
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     strategy:
       matrix:
-        fedora: ["43", "44", "rawhide"]
+        fedora: ["43", "44", "45", "rawhide"]
     container:
       image: fedora:${{ matrix.fedora }}
     steps:
@@ -80,7 +80,7 @@ jobs:
     environment: production
     strategy:
       matrix:
-        ubuntu: ["24.04", "25.10", "26.04"]
+        ubuntu: ["24.04", "25.10", "26.04", "26.10"]
     container:
       image: ubuntu:${{ matrix.ubuntu }}
     env:
@@ -115,6 +115,7 @@ jobs:
             24.04) CODENAME="noble" ;;
             25.10) CODENAME="questing" ;;
             26.04) CODENAME="resolute" ;;
+            26.10) CODENAME="stonking" ;;
             *) CODENAME="$UBUNTU_VERSION" ;;
           esac
 
@@ -142,7 +143,7 @@ jobs:
     environment: production
     strategy:
       matrix:
-        fedora: ["43", "44", "rawhide"]
+        fedora: ["43", "44", "45", "rawhide"]
     container:
       image: fedora:${{ matrix.fedora }}
     env:
