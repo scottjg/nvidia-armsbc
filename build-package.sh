@@ -197,6 +197,22 @@ query_fedora_version() {
             2>/dev/null || true
     fi
 
+    # RPM Fusion only publishes the release package at that URL for branched
+    # releases. On rawhide it 403s, so point dnf at the rawhide tree directly.
+    if ! dnf repolist 2>/dev/null | grep -q rpmfusion; then
+        log "No RPM Fusion release package for Fedora $(rpm -E %fedora), using the rawhide repos"
+        local repo
+        for repo in free nonfree; do
+            cat > "/etc/yum.repos.d/rpmfusion-${repo}-rawhide.repo" << EOF
+[rpmfusion-${repo}-rawhide]
+name=RPM Fusion for Fedora Rawhide - ${repo}
+metalink=https://mirrors.rpmfusion.org/metalink?repo=${repo}-fedora-rawhide&arch=\$basearch
+enabled=1
+gpgcheck=0
+EOF
+        done
+    fi
+
     dnf makecache -q 2>/dev/null || true
 
     # Use the newest driver RPM Fusion ships. akmod-nvidia-open is not built for
